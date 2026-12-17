@@ -125,6 +125,9 @@ func LoadLocalConfig(filename string, config *Config) {
 			}
 			config.Localport = int(port)
 		case "sshuser":
+			if val[1] == "" {
+				continue
+			}
 			config.Sshuser = val[1]
 		case "sshpass":
 			config.Sshpassword = val[1]
