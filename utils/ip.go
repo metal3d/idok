@@ -2,36 +2,19 @@ package utils
 
 import (
 	"errors"
-	"log"
 	"net"
+	"strconv"
 )
 
-// return local ip that matches kodi network
-// ignoring loopback and other net interfaces
+// return the local ip that the system uses to reach kodi
+// "Dialing" in UDP only makes a route lookup, no packet is sent.
+// IPv4 only, as the local server listens on 0.0.0.0
 func GetLocalInterfaceIP() (string, error) {
-	ips, _ := net.LookupIP(GlobalConfig.Target)
-	ifaces, err := net.Interfaces()
+	addr := net.JoinHostPort(GlobalConfig.Target, strconv.Itoa(GlobalConfig.Targetport))
+	conn, err := net.Dial("udp4", addr)
 	if err != nil {
-		log.Fatalf("Error while checking you interfaces: %v", err)
+		return "", errors.New("Unable to get local ip: " + err.Error())
 	}
-	for _, ip := range ips {
-		mask := ip.DefaultMask()
-		for _, iface := range ifaces {
-			if iface.Flags&net.FlagLoopback != 0 {
-				continue
-			}
-
-			addrs, _ := iface.Addrs()
-			for _, addr := range addrs {
-				switch v := addr.(type) {
-				case *net.IPNet:
-					if v.Mask.String() == mask.String() {
-						return v.IP.String(), nil
-					}
-				}
-
-			}
-		}
-	}
-	return "", errors.New("Unable to get local ip")
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).IP.String(), nil
 }
