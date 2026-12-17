@@ -69,13 +69,39 @@ func main() {
 		Sshpassword:  *sshpassword,
 		Sshport:      *sshport,
 		Ssh:          *viassh,
-		ReleaseCheck: *disablecheck,
+		ReleaseCheck: !*disablecheck,
 	}
 
-	// check if conf file exists and override options
+	// check if conf file exists and override default options
 	if filename, found := utils.CheckLocalConfigFiles(); found {
 		utils.LoadLocalConfig(filename, conf)
 	}
+
+	// options given on the command line override the configuration file
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "target":
+			conf.Target = *xbmcaddr
+		case "targetport":
+			conf.Targetport = *xbmcport
+		case "port":
+			conf.Localport = *port
+		case "login":
+			conf.User = *username
+		case "password":
+			conf.Password = *password
+		case "sshuser":
+			conf.Sshuser = *sshuser
+		case "sshpass":
+			conf.Sshpassword = *sshpassword
+		case "sshport":
+			conf.Sshport = *sshport
+		case "ssh":
+			conf.Ssh = *viassh
+		case "disable-check-release":
+			conf.ReleaseCheck = !*disablecheck
+		}
+	})
 
 	// Release check
 	if *checknew || conf.ReleaseCheck {
@@ -127,13 +153,13 @@ func main() {
 
 		if youtube, vid := utils.IsYoutubeURL(flag.Arg(0)); youtube {
 			log.Println("Youtube video, using youtube addon from XBMC/Kodi")
-			utils.PlayYoutube(vid)
+			<-utils.PlayYoutube(vid)
 			os.Exit(0)
 		}
 
 		if ok, local := utils.IsOtherScheme(flag.Arg(0)); ok {
 			log.Println("\033[33mWarning, other scheme could be not supported by you Kodi/XBMC installation. If doesn't work, check addons and stream\033[0m")
-			utils.SendBasicStream(flag.Arg(0), local)
+			<-utils.SendBasicStream(flag.Arg(0), local)
 			os.Exit(0)
 		}
 
@@ -147,7 +173,7 @@ func main() {
 	}
 
 	if conf.Ssh && !*nossh {
-		config := tunnel.NewConfig(*sshuser, *sshpassword)
+		config := tunnel.NewConfig(conf.Sshuser, conf.Sshpassword)
 		// serve ssh tunnel !
 		if !*stdin {
 			tunnel.SshHTTPForward(config, file, dir)
@@ -157,9 +183,9 @@ func main() {
 	} else {
 		// serve local port !
 		if !*stdin {
-			asserver.HttpServe(file, dir, *port)
+			asserver.HttpServe(file, dir, conf.Localport)
 		} else {
-			asserver.TCPServeStdin(*port)
+			asserver.TCPServeStdin(conf.Localport)
 		}
 	}
 }
