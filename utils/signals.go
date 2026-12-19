@@ -15,7 +15,7 @@ func OnQuit() {
 	signal.Notify(c, syscall.SIGTERM, syscall.SIGINT)
 	<-c
 	fmt.Println("Quiting")
-	resp := getActivePlayer()
+	resp, _ := getActivePlayer()
 	var playerid int
 	for _, result := range resp.Result {
 		// TODO maybe result["playerid"] is ok...
