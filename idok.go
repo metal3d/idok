@@ -36,6 +36,8 @@ func main() {
 		version      = flag.Bool("version", false, fmt.Sprintf("Print the current version (%s)", VERSION))
 		xbmcport     = flag.Int("targetport", 8080, "XBMC/Kodi jsonrpc port")
 		stdin        = flag.Bool("stdin", false, "read file from stdin to stream")
+		queue        = flag.Bool("queue", false, "add media to a Kodi playlist instead of playing it immediately (URL/YouTube only)")
+		playlist     = flag.Int("playlist", 1, "Kodi playlist id used with -queue (0=music, 1=video, 2=pictures)")
 		confexample  = flag.Bool("conf-example", false, "print a configuration file example to STDOUT")
 		disablecheck = flag.Bool("disable-check-release", false, "disable release check")
 		checknew     = flag.Bool("check-release", false, "check for new release")
@@ -146,6 +148,40 @@ func main() {
 	}
 
 	utils.SetTarget(conf)
+
+	if *queue {
+		if *playlist < 0 || *playlist > 2 {
+			fmt.Println("\033[33mPlaylist id must be between 0 and 2\033[0m")
+			os.Exit(1)
+		}
+		if *stdin {
+			fmt.Println("\033[33mQueueing stdin is not supported\033[0m")
+			os.Exit(1)
+		}
+		if len(flag.Args()) < 1 {
+			fmt.Println("\033[33mYou must provide a media URL to queue\033[0m")
+			flag.Usage()
+			os.Exit(2)
+		}
+
+		arg := flag.Arg(0)
+		if youtube, vid := utils.IsYoutubeURL(arg); youtube {
+			if err := utils.QueueMedia(utils.YoutubePluginURL(vid), *playlist); err != nil {
+				log.Fatal(err)
+			}
+			os.Exit(0)
+		}
+
+		if ok, _ := utils.IsOtherScheme(arg); ok {
+			if err := utils.QueueMedia(arg, *playlist); err != nil {
+				log.Fatal(err)
+			}
+			os.Exit(0)
+		}
+
+		fmt.Println("\033[33mQueueing is only supported for remote URLs and YouTube links\033[0m")
+		os.Exit(1)
+	}
 
 	var dir, file string
 

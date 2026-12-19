@@ -47,6 +47,23 @@ Windows users may know that there is no graphical interface for the idok tool. M
 
 If you have troubles, please fill an issue. But keep in mind that I don't have any Windows or Mac OSX installation. 
 
+Queue media
+===========
+
+For remote URLs and YouTube links, `-queue` adds the media to a Kodi playlist
+instead of starting it immediately. If something is already playing it keeps
+playing; if Kodi is idle, playback starts with the newly queued item.
+
+	idok -target=YOUR_KODI_IP -queue \
+		https://www.youtube.com/watch?v=o5snlP8Y5GY
+
+Use `-playlist` to choose the playlist (0=music, 1=video default, 2=pictures):
+
+	idok -target=YOUR_KODI_IP -queue -playlist=0 \
+		https://streaming.jamendo.com/JamRock
+
+Queueing local files and `-stdin` is not supported.
+
 ### Build from source
 
 You need Go 1.26 or newer. Clone the repository and build it with:
@@ -302,7 +319,9 @@ There are other options that may be usefull:
 * -login="": jsonrpc login (configured in xbmc settings)
 * -nossh=false: force to not use SSH tunnel - usefull to override configuration file
 * -password="": jsonrpc password (configured in xbmc settings)
+* -playlist=1: Kodi playlist id used with -queue (0=music, 1=video, 2=pictures)
 * -port=8080: local port (ignored if you use ssh option)
+* -queue=false: add media to a Kodi playlist instead of playing it immediately (URL/YouTube only)
 * -ssh=false: use SSH Tunnelling (need ssh user and password)
 * -sshpass="": ssh password
 * -sshport=22: target ssh port

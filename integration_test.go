@@ -49,6 +49,16 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+type playlistAddRequest struct {
+	PlaylistID int
+	Item       string
+}
+
+type playlistOpenRequest struct {
+	PlaylistID int
+	Position   int
+}
+
 type subtitleRequest struct {
 	PlayerID int
 	Subtitle string
@@ -58,24 +68,32 @@ type subtitleRequest struct {
 // tests. It reports a player as active for stopAfter after Player.Open, then
 // returns no active player so idok can exit on its own.
 type fakeKodi struct {
-	server    *httptest.Server
-	opened    chan string
-	subtitles chan subtitleRequest
-	checked   chan struct{}
-	stopped   chan struct{}
-	playing   atomic.Bool
-	stopAfter time.Duration
+	server        *httptest.Server
+	opened        chan string
+	subtitles     chan subtitleRequest
+	checked       chan struct{}
+	stopped       chan struct{}
+	playlistAdds  chan playlistAddRequest
+	playlistOpens chan playlistOpenRequest
+	playing       atomic.Bool
+	stopAfter     time.Duration
+
+	mu        sync.Mutex
+	playlists map[int][]string
 }
 
 func newFakeKodi(t *testing.T, stopAfter time.Duration) *fakeKodi {
 	t.Helper()
 
 	f := &fakeKodi{
-		opened:    make(chan string, 4),
-		subtitles: make(chan subtitleRequest, 4),
-		checked:   make(chan struct{}, 16),
-		stopped:   make(chan struct{}, 4),
-		stopAfter: stopAfter,
+		opened:        make(chan string, 4),
+		subtitles:     make(chan subtitleRequest, 4),
+		checked:       make(chan struct{}, 16),
+		stopped:       make(chan struct{}, 4),
+		playlistAdds:  make(chan playlistAddRequest, 4),
+		playlistOpens: make(chan playlistOpenRequest, 4),
+		stopAfter:     stopAfter,
+		playlists:     make(map[int][]string),
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
@@ -86,8 +104,11 @@ func (f *fakeKodi) handle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Method string `json:"method"`
 		Params struct {
-			Item struct {
-				File string `json:"file"`
+			PlaylistID int `json:"playlistid"`
+			Item       struct {
+				File       string `json:"file"`
+				PlaylistID *int   `json:"playlistid"`
+				Position   int    `json:"position"`
 			} `json:"item"`
 			PlayerID int    `json:"playerid"`
 			Subtitle string `json:"subtitle"`
@@ -102,9 +123,19 @@ func (f *fakeKodi) handle(w http.ResponseWriter, r *http.Request) {
 	switch req.Method {
 	case "Player.Open":
 		f.playing.Store(true)
-		select {
-		case f.opened <- req.Params.Item.File:
-		default:
+		if req.Params.Item.File != "" {
+			select {
+			case f.opened <- req.Params.Item.File:
+			default:
+			}
+		} else if req.Params.Item.PlaylistID != nil {
+			select {
+			case f.playlistOpens <- playlistOpenRequest{
+				PlaylistID: *req.Params.Item.PlaylistID,
+				Position:   req.Params.Item.Position,
+			}:
+			default:
+			}
 		}
 		if f.stopAfter > 0 {
 			time.AfterFunc(f.stopAfter, func() {
@@ -132,6 +163,21 @@ func (f *fakeKodi) handle(w http.ResponseWriter, r *http.Request) {
 		f.playing.Store(false)
 		select {
 		case f.stopped <- struct{}{}:
+		default:
+		}
+		fmt.Fprint(w, `{"id":1,"jsonrpc":"2.0","result":"OK"}`)
+	case "Playlist.GetItems":
+		f.mu.Lock()
+		total := len(f.playlists[req.Params.PlaylistID])
+		f.mu.Unlock()
+		fmt.Fprintf(w, `{"id":1,"jsonrpc":"2.0","result":{"items":[],"limits":{"start":0,"end":%d,"total":%d}}}`, total, total)
+	case "Playlist.Add":
+		item := req.Params.Item.File
+		f.mu.Lock()
+		f.playlists[req.Params.PlaylistID] = append(f.playlists[req.Params.PlaylistID], item)
+		f.mu.Unlock()
+		select {
+		case f.playlistAdds <- playlistAddRequest{PlaylistID: req.Params.PlaylistID, Item: item}:
 		default:
 		}
 		fmt.Fprint(w, `{"id":1,"jsonrpc":"2.0","result":"OK"}`)
@@ -165,6 +211,28 @@ func (f *fakeKodi) waitOpened(t *testing.T) string {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Kodi did not receive Player.Open")
 		return ""
+	}
+}
+
+func (f *fakeKodi) waitPlaylistAdd(t *testing.T) playlistAddRequest {
+	t.Helper()
+	select {
+	case add := <-f.playlistAdds:
+		return add
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kodi did not receive Playlist.Add")
+		return playlistAddRequest{}
+	}
+}
+
+func (f *fakeKodi) waitPlaylistOpen(t *testing.T) playlistOpenRequest {
+	t.Helper()
+	select {
+	case open := <-f.playlistOpens:
+		return open
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kodi did not receive Player.Open for playlist")
+		return playlistOpenRequest{}
 	}
 }
 
@@ -485,4 +553,50 @@ func TestIntegrationInterruptStopsPlayback(t *testing.T) {
 		t.Fatalf("Kodi did not receive Player.Stop\n%s", p.out.String())
 	}
 	p.wait(t)
+}
+
+func TestIntegrationQueueWhilePlaying(t *testing.T) {
+	t.Parallel()
+	f := newFakeKodi(t, 0)
+	f.playing.Store(true)
+	home, workdir := testEnv(t)
+
+	streamURL := "https://example.com/next-song.mp3"
+	p := startIDOK(t, home, workdir, nil, f.args(t, "-queue", "-playlist", "0", streamURL)...)
+	p.wait(t)
+
+	add := f.waitPlaylistAdd(t)
+	if add.PlaylistID != 0 || add.Item != streamURL {
+		t.Fatalf("unexpected Playlist.Add request: %+v", add)
+	}
+	select {
+	case media := <-f.opened:
+		t.Fatalf("unexpected Player.Open %q while Kodi was already playing", media)
+	case <-f.playlistOpens:
+		t.Fatal("unexpected Player.Open for playlist while Kodi was already playing")
+	default:
+	}
+}
+
+func TestIntegrationQueueStartsWhenIdle(t *testing.T) {
+	t.Parallel()
+	f := newFakeKodi(t, 0)
+	f.mu.Lock()
+	f.playlists[1] = []string{"http://example.com/old.mp4"}
+	f.mu.Unlock()
+	home, workdir := testEnv(t)
+
+	videoURL := "https://www.youtube.com/watch?v=abc123"
+	p := startIDOK(t, home, workdir, nil, f.args(t, "-queue", videoURL)...)
+	p.wait(t)
+
+	add := f.waitPlaylistAdd(t)
+	wantItem := "plugin://plugin.video.youtube/play/?video_id=abc123"
+	if add.PlaylistID != 1 || add.Item != wantItem {
+		t.Fatalf("unexpected Playlist.Add request: %+v", add)
+	}
+	open := f.waitPlaylistOpen(t)
+	if open.PlaylistID != 1 || open.Position != 1 {
+		t.Fatalf("unexpected Player.Open request: %+v", open)
+	}
 }
