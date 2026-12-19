@@ -21,11 +21,11 @@ Installation
 
 ## Install distribution
 
-### With "go get"
+### With "go install"
 
-If you've got a go installation and $GOPATH configured, you can install idok with "go get":
+If you've got a Go installation (Go 1.26 or newer), you can install idok with "go install":
 
-	go get github.com/metal3d/idok
+	go install github.com/metal3d/idok@latest
 
 ### Easy install
 
@@ -94,9 +94,9 @@ That command open LOCAL port 8080 (http-alt) to stream media. If you want to use
 	idok -port=1234 -target=IP_OF_KODI_OR_XBMC \
 	/path/to/media.mp3
 
-If your kodi installation use another port for jsonrpc, you may change "target port":
+If your kodi installation use another port for jsonrpc (the Kodi default is 8080), you may change "target port":
 
-	idok -target-port=80 -target=IP_OF_KODI_OR_XBMC \
+	idok -targetport=8080 -target=IP_OF_KODI_OR_XBMC \
 	/path/to/media.mp3
 
 **Note**
@@ -178,6 +178,10 @@ To get an example of the configuration, type this command:
 	login = 
 	password = 
 
+	# local port used to serve media (ignored if you use ssh)
+	# (-port)
+	localport =
+
 	# SSH user/password (user is needed for ssh even if you sent keypair)
 	# (-sshuser -sshpass)
 	sshuser =
@@ -188,8 +192,11 @@ To get an example of the configuration, type this command:
 	sshport = 
 
 	# force ssh usage (true or false)
-	# (-ssh)
+	# (-ssh -nossh)
 	ssh = 
+
+	# check for new release
+	release-check = false
 
 You can easilly prepare configuration:
 
@@ -250,8 +257,9 @@ That will launch the ISS live video from space (sometimes the image is black bec
 Develop with me ?
 =================
 
-**WARNING - Because there is a problem with dropbear ssh server on raspbmc, we are using go.crypto/ssh package with the patched I made. The package is, at this time, located in ./tunnel package. Soon, if bug is fixed, we will go back to the standard ssh package. See:
-https://code.google.com/p/go/issues/detail?id=8657**
+Dependencies are managed with Go modules. The SSH tunnel uses the maintained `golang.org/x/crypto/ssh` package instead of the old vendored `go.crypto` copy.
+
+The historical workaround for Dropbear 2012.55 (Raspbmc), which sent `localhost` in `forwarded-tcpip` replies for forwards requested on `127.0.0.1`, has been dropped. Current OpenSSH and Dropbear versions are supported.
 
 To help me to improve idok, bug fixes or optimisations, please fork the repository then make pull-requests. 
 
@@ -278,7 +286,7 @@ There are other options that may be usefull:
 * -sshuser="pi": ssh login
 * -stdin=false: read file from stdin to stream
 * -target="": xbmc/kodi ip (raspbmc address, ip or hostname)
-* -targetport=80: XBMC/Kodi jsonrpc port
+* -targetport=8080: XBMC/Kodi jsonrpc port
 * -version=false: Print the current version
 
 
@@ -293,6 +301,12 @@ TODO
 
 ChangeLog
 =========
+
+* Unreleased
+  - Add Go module support (go.mod / go.sum)
+  - Replace vendored go.crypto/ssh with golang.org/x/crypto/ssh
+  - Drop the obsolete Dropbear 2012.55 (Raspbmc) hostname workaround
+  - Modernize code for current Go versions
 
 * v1-alpha2
   - Fix some function names

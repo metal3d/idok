@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+  release:
+    name: Release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build release assets
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          rm -rf dist tmp-build
+          mkdir -p dist tmp-build
+
+          build() {
+            local goos="$1"
+            local goarch="$2"
+            local output="$3"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -trimpath -ldflags "-s -w -X main.VERSION=${VERSION}" -o "$output" .
+          }
+
+          gzip_asset() {
+            local input="$1"
+            local output="$2"
+            gzip -9 -n -c "$input" > "dist/$output"
+          }
+
+          build linux 386 tmp-build/idok-i686
+          gzip_asset tmp-build/idok-i686 idok-i686.gz
+
+          build linux amd64 tmp-build/idok-x86_64
+          gzip_asset tmp-build/idok-x86_64 idok-x86_64.gz
+
+          build darwin amd64 tmp-build/idok-darwin
+          gzip_asset tmp-build/idok-darwin idok-darwin.gz
+
+          build freebsd 386 tmp-build/idok-freebsd32
+          gzip_asset tmp-build/idok-freebsd32 idok-freebsd32.gz
+
+          build freebsd amd64 tmp-build/idok-freebsd64
+          gzip_asset tmp-build/idok-freebsd64 idok-freebsd64.gz
+
+          mkdir -p tmp-build/windows
+          build windows amd64 tmp-build/windows/idok.exe
+          (cd tmp-build/windows && python3 -m zipfile -c "$OLDPWD/dist/idok.zip" idok.exe)
+
+          (cd dist && sha256sum \
+            idok-i686.gz \
+            idok-x86_64.gz \
+            idok-darwin.gz \
+            idok-freebsd32.gz \
+            idok-freebsd64.gz \
+            idok.zip > SHA256SUMS)
+
+      - name: Generate release notes
+        id: changelog
+        uses: orhun/git-cliff-action@v4.9.1
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+        env:
+          OUTPUT: RELEASE_NOTES.md
+          GITHUB_REPO: ${{ github.repository }}
+
+      - name: Create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          NOTES_FILE: ${{ steps.changelog.outputs.changelog }}
+        run: |
+          set -euo pipefail
+          prerelease=()
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*|*-pre*) prerelease+=(--prerelease) ;;
+          esac
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" dist/* \
+              --title "$TAG" \
+              --notes-file "$NOTES_FILE" \
+              "${prerelease[@]}"
+          fi

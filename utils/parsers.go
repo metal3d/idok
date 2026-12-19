@@ -3,6 +3,7 @@ package utils
 import (
 	"log"
 	"net/url"
+	"strings"
 )
 
 // check if argument is a youtube url
@@ -13,10 +14,9 @@ func IsYoutubeURL(query string) (bool, string) {
 		return false, ""
 	}
 	if u.Host == "youtu.be" {
-		return true, u.Path[1:]
+		return true, strings.TrimPrefix(u.Path, "/")
 	}
 
-	u, _ = url.ParseRequestURI(query)
 	if u.Host == "www.youtube.com" || u.Host == "youtube.com" {
 		v, _ := url.ParseQuery(u.RawQuery)
 		return true, v.Get("v")

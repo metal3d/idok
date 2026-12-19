@@ -1,17 +1,16 @@
 package tunnel
 
 import (
-	"github.com/metal3d/idok/tunnel/go.crypto/ssh"
-	"io/ioutil"
-	"log"
+	"os"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Parse local ssh private key to get signer
 func parseSSHKeys(keyfile string) (ssh.Signer, error) {
-	content, err := ioutil.ReadFile(keyfile)
-	private, err := ssh.ParsePrivateKey(content)
+	content, err := os.ReadFile(keyfile)
 	if err != nil {
-		log.Println("Unable to parse private key")
+		return nil, err
 	}
-	return private, err
+	return ssh.ParsePrivateKey(content)
 }

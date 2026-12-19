@@ -20,6 +20,6 @@ const (
 
 	YOUTUBEAPI = `{"jsonrpc": "2.0", 
 	"method": "Player.Open", 
-	"params":{"item": {"file" : "plugin://plugin.video.youtube/?action=play_video&videoid=%s" }}, 
+	"params":{"item": {"file" : "plugin://plugin.video.youtube/play/?video_id=%s" }}, 
 	"id" : "1"}`
 )

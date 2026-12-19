@@ -3,7 +3,7 @@ package utils
 import (
 	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
 	"net/http"
 )
 
@@ -16,17 +16,24 @@ type Release struct {
 const REPO = "https://api.github.com/repos/metal3d/idok/releases"
 
 func CheckRelease() (*Release, error) {
-	resp, err := http.Get(REPO)
+	resp, err := httpClient.Get(REPO)
 	if err != nil {
-		log.Println(err)
+		return nil, err
 	}
 	defer resp.Body.Close()
-	r := []Release{}
-	json.NewDecoder(resp.Body).Decode(&r)
-	for _, release := range r {
-		if !release.Pre {
-			return &release, nil
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub API returned %s", resp.Status)
+	}
+
+	releases := []Release{}
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return nil, err
+	}
+	for i := range releases {
+		if !releases[i].Pre {
+			return &releases[i], nil
 		}
 	}
-	return nil, errors.New("Error fetching releases")
+	return nil, errors.New("no stable release found")
 }

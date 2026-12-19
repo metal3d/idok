@@ -34,7 +34,7 @@ func main() {
 		sshpassword  = flag.String("sshpass", "", "ssh password")
 		sshport      = flag.Int("sshport", 22, "target ssh port")
 		version      = flag.Bool("version", false, fmt.Sprintf("Print the current version (%s)", VERSION))
-		xbmcport     = flag.Int("targetport", 80, "XBMC/Kodi jsonrpc port")
+		xbmcport     = flag.Int("targetport", 8080, "XBMC/Kodi jsonrpc port")
 		stdin        = flag.Bool("stdin", false, "read file from stdin to stream")
 		confexample  = flag.Bool("conf-example", false, "print a configuration file example to STDOUT")
 		disablecheck = flag.Bool("disable-check-release", false, "disable release check")
@@ -74,7 +74,9 @@ func main() {
 
 	// check if conf file exists and override default options
 	if filename, found := utils.CheckLocalConfigFiles(); found {
-		utils.LoadLocalConfig(filename, conf)
+		if err := utils.LoadLocalConfig(filename, conf); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	// options given on the command line override the configuration file
@@ -105,12 +107,12 @@ func main() {
 
 	// Release check
 	if *checknew || conf.ReleaseCheck {
-		p := fmt.Sprintf("%s%c%s", os.TempDir(), os.PathSeparator, "idok_release_checked")
+		p := filepath.Join(os.TempDir(), "idok_release_checked")
 		stat, err := os.Stat(p)
 		isold := false
 
 		// if file exists and is old, we must recheck
-		if err == nil && time.Since(stat.ModTime()) > time.Duration(24*3600*time.Second) {
+		if err == nil && time.Since(stat.ModTime()) > 24*time.Hour {
 			isold = true
 		}
 
@@ -125,7 +127,11 @@ func main() {
 			}
 		}
 		// create the file
-		os.Create(p)
+		if f, err := os.Create(p); err != nil {
+			log.Println(err)
+		} else {
+			f.Close()
+		}
 
 		// quit if -check-release flag
 		if *checknew {

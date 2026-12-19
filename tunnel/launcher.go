@@ -2,38 +2,31 @@ package tunnel
 
 import (
 	"fmt"
-	"github.com/metal3d/idok/tunnel/go.crypto/ssh"
-	"github.com/metal3d/idok/utils"
 	"io"
 	"log"
-	"math/rand"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
+	"strconv"
+
+	"github.com/metal3d/idok/utils"
+	"golang.org/x/crypto/ssh"
 )
 
-// SshForward digs a tunnel to xbmc/kodi, then open a port and bind socket to
+// SshHTTPForward digs a tunnel to xbmc/kodi, then open a port and bind socket to
 // the local http server
 func SshHTTPForward(config *ssh.ClientConfig, file, dir string) {
 
-	// Setup sshClientConn (type *ssh.ClientConn)
-	sshClientConn, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", utils.GlobalConfig.Target, utils.GlobalConfig.Sshport), config)
+	sshClientConn, err := ssh.Dial("tcp", net.JoinHostPort(utils.GlobalConfig.Target, strconv.Itoa(utils.GlobalConfig.Sshport)), config)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// Setup sshConn (type net.Conn)
-	// Because dropbear doesn't accept :0 port to open random port
-	// we do the randomisation ourself
-	rand.Seed(int64(time.Now().Nanosecond()))
-	dport := 10000 + rand.Intn(9999)
-	tries := 0
-	sshConn, err := sshClientConn.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", dport))
-	for err != nil && tries < 500 {
-		dport = 10000 + rand.Intn(9999)
-		sshConn, err = sshClientConn.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", dport))
-		tries++
+	sshConn, dport, err := listenRandomPort(sshClientConn)
+	if err != nil {
+		log.Fatal(err)
 	}
 	log.Println("Listening port on raspberry: ", dport)
 
@@ -42,43 +35,52 @@ func SshHTTPForward(config *ssh.ClientConfig, file, dir string) {
 
 	// now serve file
 	fullpath := filepath.Join(dir, file)
-	http.Serve(sshConn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	if err := http.Serve(sshConn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, fullpath)
-	}))
+	})); err != nil {
+		log.Fatal(err)
+	}
 }
 
 // SshForwardStdin reads stdin and stream this to distant socket
 // through SSH tunnel
 func SshForwardStdin(config *ssh.ClientConfig) {
 
-	// Setup sshClientConn (type *ssh.ClientConn)
-	sshClientConn, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", utils.GlobalConfig.Target, utils.GlobalConfig.Sshport), config)
+	sshClientConn, err := ssh.Dial("tcp", net.JoinHostPort(utils.GlobalConfig.Target, strconv.Itoa(utils.GlobalConfig.Sshport)), config)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// Setup sshConn (type net.Conn)
-	// Because dropbear doesn't accept :0 port to open random port
-	// we do the randomisation ourself
-	rand.Seed(int64(time.Now().Nanosecond()))
-	dport := 10000 + rand.Intn(9999)
-	tries := 0
-	sshConn, err := sshClientConn.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", dport))
-	for err != nil && tries < 500 {
-		dport = 10000 + rand.Intn(9999)
-		sshConn, err = sshClientConn.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", dport))
-		tries++
+	sshConn, dport, err := listenRandomPort(sshClientConn)
+	if err != nil {
+		log.Fatal(err)
 	}
 	log.Println("Listening port on the target: ", dport)
 
 	// send xbmc the file query
 	go utils.Send("tcp", "127.0.0.1", "", dport)
-	if err != nil {
-		log.Fatal(err)
-	}
 	c, err := sshConn.Accept()
 	if err != nil {
 		log.Fatal(err)
 	}
-	io.Copy(c, os.Stdin)
+	defer c.Close()
+	if _, err := io.Copy(c, os.Stdin); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// listenRandomPort asks the remote SSH server to open a random port on its
+// loopback interface. Dropbear refuses ":0" to pick a random port, so we
+// choose the port ourselves and retry on conflicts.
+func listenRandomPort(client *ssh.Client) (net.Listener, int, error) {
+	var lastErr error
+	for range 500 {
+		dport := 10000 + rand.IntN(9999)
+		listener, err := client.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", dport))
+		if err == nil {
+			return listener, dport, nil
+		}
+		lastErr = err
+	}
+	return nil, 0, fmt.Errorf("unable to listen on a remote port after 500 tries: %w", lastErr)
 }

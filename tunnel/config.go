@@ -1,35 +1,47 @@
 package tunnel
 
 import (
-	"github.com/metal3d/idok/tunnel/go.crypto/ssh"
 	"log"
 	"os"
-	"os/user"
 	"path/filepath"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// NewConfig returns a ssh.Config pointer with 3 auth method if possible, rsa key pair,
-// dsa keypair and user/pass
+// NewConfig returns an ssh.ClientConfig with the available authentication
+// methods: private keys found in ~/.ssh and the provided password.
 func NewConfig(username, password string) *ssh.ClientConfig {
-	u, _ := user.Current()
-	home := u.HomeDir
-	id_rsa_priv := filepath.Join(home, ".ssh", "id_rsa")
-	id_dsa_priv := filepath.Join(home, ".ssh", "id_dsa")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Printf("Unable to determine home directory: %v", err)
+	}
 
 	auth := []ssh.AuthMethod{}
 
-	// Try to parse keypair
-	if _, err := os.Stat(id_rsa_priv); err == nil {
-		if keypair, err := parseSSHKeys(id_rsa_priv); err == nil {
-			log.Println("Added RSA key")
-			auth = append(auth, ssh.PublicKeys(keypair))
-		}
+	keys := []struct {
+		name string
+		path string
+	}{
+		{"ED25519", filepath.Join(home, ".ssh", "id_ed25519")},
+		{"ECDSA", filepath.Join(home, ".ssh", "id_ecdsa")},
+		{"RSA", filepath.Join(home, ".ssh", "id_rsa")},
+		{"DSA", filepath.Join(home, ".ssh", "id_dsa")},
 	}
-	if _, err := os.Stat(id_dsa_priv); err == nil {
-		if keypair, err := parseSSHKeys(id_dsa_priv); err == nil {
-			log.Println("Added DSA key")
-			auth = append(auth, ssh.PublicKeys(keypair))
+
+	// Try to parse key pairs
+	for _, key := range keys {
+		if _, err := os.Stat(key.path); err != nil {
+			continue
 		}
+		keypair, err := parseSSHKeys(key.path)
+		if err != nil {
+			log.Printf("Unable to use %s key %s: %v", key.name, key.path, err)
+			continue
+		}
+		log.Printf("Added %s key", key.name)
+		auth = append(auth, ssh.PublicKeys(keypair))
 	}
 
 	// add password method
@@ -37,8 +49,19 @@ func NewConfig(username, password string) *ssh.ClientConfig {
 
 	// and set config
 	return &ssh.ClientConfig{
-		User: username,
-		Auth: auth,
+		User:            username,
+		Auth:            auth,
+		HostKeyCallback: hostKeyCallback(home),
+		Timeout:         30 * time.Second,
 	}
+}
 
+func hostKeyCallback(home string) ssh.HostKeyCallback {
+	knownHostsPath := filepath.Join(home, ".ssh", "known_hosts")
+	callback, err := knownhosts.New(knownHostsPath)
+	if err != nil {
+		log.Printf("Unable to load SSH known_hosts file %s: %v; host key verification is disabled", knownHostsPath, err)
+		return ssh.InsecureIgnoreHostKey()
+	}
+	return callback
 }

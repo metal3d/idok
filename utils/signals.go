@@ -1,19 +1,20 @@
 package utils
 
 import (
-	"bytes"
+	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 )
 
 // when quiting (CTRL+C for example) - tell to XBMC to stop.
 func OnQuit() {
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, syscall.SIGTERM, syscall.SIGINT)
-	<-c
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	<-ctx.Done()
+
 	fmt.Println("Quiting")
 	resp, _ := getActivePlayer()
 	var playerid int
@@ -21,11 +22,15 @@ func OnQuit() {
 		// TODO maybe result["playerid"] is ok...
 		for key, val := range result {
 			if key == "playerid" {
-				playerid = int(val.(float64))
+				if id, ok := val.(float64); ok {
+					playerid = int(id)
+				}
 			}
 		}
 	}
 	// tell to Kodi to stop
-	http.Post(GlobalConfig.JsonRPC, "application/json", bytes.NewBufferString(fmt.Sprintf(STOPBODY, playerid)))
+	if r, err := httpClient.Post(GlobalConfig.JsonRPC, "application/json", strings.NewReader(fmt.Sprintf(STOPBODY, playerid))); err == nil {
+		r.Body.Close()
+	}
 	os.Exit(0)
 }

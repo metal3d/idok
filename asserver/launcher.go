@@ -3,13 +3,14 @@ package asserver
 
 import (
 	"fmt"
-	"github.com/metal3d/idok/utils"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/metal3d/idok/utils"
 )
 
 // Open a port locally and tell to kodi to stream
@@ -24,14 +25,22 @@ func HttpServe(file, dir string, port int) {
 
 	// handle file http response
 	fullpath := filepath.Join(dir, file)
-	http.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, fullpath)
-	}))
+	})
+
+	// Bind the local port before telling Kodi to fetch the media.
+	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ln.Close()
 
 	// send xbmc the file query
 	go utils.Send("http", localip, file, port)
 
-	log.Fatal(http.ListenAndServe(fmt.Sprintf("0.0.0.0:%d", port), nil));
+	log.Fatal(http.Serve(ln, mux))
 }
 
 // Serve STDIN stream from a local port
@@ -43,15 +52,20 @@ func TCPServeStdin(port int) {
 		log.Fatal(err)
 	}
 
-	// send xbmc the file query
-	go utils.Send("tcp", localip, "", port)
 	con, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer con.Close()
+
+	// send xbmc the file query
+	go utils.Send("tcp", localip, "", port)
 	c, err := con.Accept()
 	if err != nil {
 		log.Fatal(err)
 	}
-	io.Copy(c, os.Stdin)
+	defer c.Close()
+	if _, err := io.Copy(c, os.Stdin); err != nil {
+		log.Fatal(err)
+	}
 }

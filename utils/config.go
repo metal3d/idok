@@ -2,10 +2,8 @@ package utils
 
 import (
 	"fmt"
-	"io/ioutil"
-	"log"
 	"os"
-	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -64,15 +62,15 @@ func SetTarget(conf *Config) {
 
 // Try to get config files
 func CheckLocalConfigFiles() (string, bool) {
-	u, _ := user.Current()
-	home := u.HomeDir
+	filelist := []string{"./idok.conf"}
 
-	filelist := []string{
-		"./idok.conf",
-		home + "/.config/idok/idok.conf",
-		home + "/.local/etc/idok.conf",
-		"/etc/idok.conf",
+	if home, err := os.UserHomeDir(); err == nil {
+		filelist = append(filelist,
+			filepath.Join(home, ".config", "idok", "idok.conf"),
+			filepath.Join(home, ".local", "etc", "idok.conf"),
+		)
 	}
+	filelist = append(filelist, "/etc/idok.conf")
 
 	for _, file := range filelist {
 		if _, err := os.Stat(file); err == nil {
@@ -83,81 +81,97 @@ func CheckLocalConfigFiles() (string, bool) {
 	return "", false
 }
 
-func LoadLocalConfig(filename string, config *Config) {
-	content, _ := ioutil.ReadFile(filename)
-	lines := strings.Split(string(content), "\n")
+func LoadLocalConfig(filename string, config *Config) error {
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		return fmt.Errorf("unable to read configuration file %s: %w", filename, err)
+	}
+	return parseConfig(string(content), config)
+}
 
-	for _, line := range lines {
-		if strings.Trim(line, "") == "" {
-			continue
-		}
-		// comments
-		if line[0] == '#' {
+func parseConfig(content string, config *Config) error {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		// Get key = value...
-		val := strings.SplitN(line, "=", 2)
-		for i, _ := range val {
-			val[i] = strings.Trim(val[i], " ")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			return fmt.Errorf("invalid configuration line: %q", line)
 		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		value = strings.TrimSpace(value)
 
-		// val[0] = key, val[1] = value
-		switch strings.ToLower(val[0]) {
+		switch key {
 		case "target":
-			config.Target = val[1]
+			config.Target = value
 		case "targetport":
-			if val[1] == "" {
+			if value == "" {
 				continue
 			}
-			port, err := strconv.Atoi(val[1])
+			port, err := strconv.Atoi(value)
 			if err != nil {
-				log.Fatal("Target port in config file should be integer")
+				return fmt.Errorf("targetport in configuration file must be an integer: %w", err)
 			}
-			config.Targetport = int(port)
+			config.Targetport = port
 		case "login":
-			config.User = val[1]
+			config.User = value
 		case "password":
-			config.Password = val[1]
+			config.Password = value
 		case "localport":
-			port, err := strconv.Atoi(val[1])
-			if err != nil {
-				log.Fatal("Local port in config file should be integer")
+			if value == "" {
+				continue
 			}
-			config.Localport = int(port)
+			port, err := strconv.Atoi(value)
+			if err != nil {
+				return fmt.Errorf("localport in configuration file must be an integer: %w", err)
+			}
+			config.Localport = port
 		case "sshuser":
-			if val[1] == "" {
+			if value == "" {
 				continue
 			}
-			config.Sshuser = val[1]
+			config.Sshuser = value
 		case "sshpass":
-			config.Sshpassword = val[1]
+			config.Sshpassword = value
 		case "sshport":
-			if val[1] == "" {
+			if value == "" {
 				continue
 			}
-			port, err := strconv.Atoi(val[1])
+			port, err := strconv.Atoi(value)
 			if err != nil {
-				log.Fatal("SSH port in config file should be integer")
+				return fmt.Errorf("sshport in configuration file must be an integer: %w", err)
 			}
-			config.Sshport = int(port)
+			config.Sshport = port
 		case "ssh":
-			if val[1] == "true" {
-				config.Ssh = true
+			if value == "" {
+				continue
 			}
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				return fmt.Errorf("ssh in configuration file must be a boolean: %w", err)
+			}
+			config.Ssh = b
 		case "release-check":
-			if val[1] == "false" {
-				config.ReleaseCheck = false
+			if value == "" {
+				continue
 			}
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				return fmt.Errorf("release-check in configuration file must be a boolean: %w", err)
+			}
+			config.ReleaseCheck = b
 		default:
-			log.Fatalf("Bad Key in configuration file: %s\n", val)
+			return fmt.Errorf("unknown key in configuration file: %q", key)
 		}
-
 	}
+	return nil
 }
 
 func PrintExampleConfig() {
 
-	fmt.Println(`# blank value means default
+	fmt.Print(`# blank value means default
 #
 # Idok checks if that file exists in that order:
 # - ./idok.conf
@@ -179,6 +193,10 @@ targetport =
 # (-login -password)
 login = 
 password = 
+
+# local port used to serve media (ignored if you use ssh)
+# (-port)
+localport =
 
 # SSH user/password (user is needed for ssh even if you sent keypair)
 # (-sshuser -sshpass)

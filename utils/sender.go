@@ -1,14 +1,13 @@
 package utils
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"log"
-	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -23,9 +22,9 @@ const STOP_CHECKS = 3
 
 // response of get players
 type itemresp struct {
-	Id      int
-	Jsonrpc string
-	Result  []map[string]interface{}
+	ID      int              `json:"id"`
+	Jsonrpc string           `json:"jsonrpc"`
+	Result  []map[string]any `json:"result"`
 }
 
 // Send the play command to Kodi/XBMC, wait for the end of the media and exit.
@@ -36,12 +35,15 @@ func Send(scheme, host, file string, port int) {
 	file = u.String()
 	addr := fmt.Sprintf("%s://%s:%d/%s", scheme, host, port, file)
 
-	r, err := http.Post(GlobalConfig.JsonRPC, "application/json", bytes.NewBufferString(fmt.Sprintf(BODY, addr)))
+	r, err := httpClient.Post(GlobalConfig.JsonRPC, "application/json", strings.NewReader(fmt.Sprintf(BODY, addr)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	response, _ := ioutil.ReadAll(r.Body)
+	response, err := io.ReadAll(r.Body)
 	r.Body.Close()
+	if err != nil {
+		log.Println(err)
+	}
 	log.Println(string(response))
 
 	// handle CTRL+C to stop
@@ -55,14 +57,17 @@ func Send(scheme, host, file string, port int) {
 
 // send basic stream...
 func SendBasicStream(uri string, local bool) <-chan int {
-	_body := fmt.Sprintf(BODY, uri)
+	body := fmt.Sprintf(BODY, uri)
 
-	r, err := http.Post(GlobalConfig.JsonRPC, "application/json", bytes.NewBufferString(_body))
+	r, err := httpClient.Post(GlobalConfig.JsonRPC, "application/json", strings.NewReader(body))
 	if err != nil {
 		log.Fatal(err)
 	}
-	response, _ := ioutil.ReadAll(r.Body)
+	response, err := io.ReadAll(r.Body)
 	r.Body.Close()
+	if err != nil {
+		log.Println(err)
+	}
 	log.Println(string(response))
 
 	// handle CTRL+C to stop
@@ -75,12 +80,15 @@ func SendBasicStream(uri string, local bool) <-chan int {
 // Ask to play youtube video.
 func PlayYoutube(vidid string) <-chan int {
 
-	r, err := http.Post(GlobalConfig.JsonRPC, "application/json", bytes.NewBufferString(fmt.Sprintf(YOUTUBEAPI, vidid)))
+	r, err := httpClient.Post(GlobalConfig.JsonRPC, "application/json", strings.NewReader(fmt.Sprintf(YOUTUBEAPI, vidid)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	response, _ := ioutil.ReadAll(r.Body)
+	response, err := io.ReadAll(r.Body)
 	r.Body.Close()
+	if err != nil {
+		log.Println(err)
+	}
 	log.Println(string(response))
 
 	// handle CTRL+C to stop
@@ -92,13 +100,20 @@ func PlayYoutube(vidid string) <-chan int {
 // test if media is playing, write 1 in returned chan when media has finished
 // or if it didn't start after START_TIMEOUT seconds.
 func checkPlaying() <-chan int {
-	tick := time.Tick(TICK_CHECK * time.Second)
 	c := make(chan int, 1)
 	go func() {
+		ticker := time.NewTicker(TICK_CHECK * time.Second)
+		defer ticker.Stop()
+
 		start := time.Now()
 		seen := false
 		empty := 0
-		for _ = range tick {
+		for range ticker.C {
+			if !seen && time.Since(start) > START_TIMEOUT*time.Second {
+				log.Println("Kodi didn't start to play")
+				c <- 1
+				return
+			}
 			resp, err := getActivePlayer()
 			if err != nil {
 				continue
@@ -113,11 +128,6 @@ func checkPlaying() <-chan int {
 				c <- 1
 				return
 			}
-			if !seen && time.Since(start) > START_TIMEOUT*time.Second {
-				log.Println("Kodi didn't start to play")
-				c <- 1
-				return
-			}
 		}
 	}()
 	return c
@@ -126,8 +136,8 @@ func checkPlaying() <-chan int {
 // return active player from XBMC.
 func getActivePlayer() (*itemresp, error) {
 	resp := &itemresp{}
-	resp.Result = make([]map[string]interface{}, 0)
-	r, err := http.Post(GlobalConfig.JsonRPC, "application/json", bytes.NewBufferString(GETPLAYERBODY))
+	resp.Result = make([]map[string]any, 0)
+	r, err := httpClient.Post(GlobalConfig.JsonRPC, "application/json", strings.NewReader(GETPLAYERBODY))
 	if err != nil {
 		return resp, err
 	}

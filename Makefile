@@ -1,9 +1,12 @@
 
 VERSION=$(shell git describe --tags)
-OPTS=-ldflags '-X main.VERSION $(VERSION)'
+OPTS=-ldflags '-X main.VERSION=$(VERSION)'
 
 version:
 	go run $(OPTS) idok.go -version
+
+test:
+	go test ./...
 
 all: _prepare linux32 linux64 darwin freebsd64 freebsd32 windows pack
 
