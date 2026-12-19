@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGE="${KODI_BENCH_IMAGE:-localhost/idok-kodi-bench:latest}"
 NAME="${KODI_BENCH_NAME:-idok-kodi-bench}"
 PORT="${KODI_PORT:-18080}"
+VNC_PORT="${VNC_PORT:-5900}"
+NOVNC_PORT="${NOVNC_PORT:-6080}"
 PROFILE="${KODI_BENCH_PROFILE:-${XDG_CACHE_HOME:-$HOME/.cache}/idok-kodi-bench}"
 
 usage() {
@@ -20,6 +22,8 @@ Commands:
 
 Environment:
   KODI_PORT            JSON-RPC port (default: ${PORT})
+  VNC_PORT             VNC port (default: ${VNC_PORT})
+  NOVNC_PORT           noVNC web port (default: ${NOVNC_PORT})
   KODI_BENCH_PROFILE   Profile directory (default: ${PROFILE})
   KODI_BENCH_IMAGE     Container image (default: ${IMAGE})
   KODI_BENCH_NAME      Container name (default: ${NAME})
@@ -34,9 +38,7 @@ ping_kodi() {
 
 case "${1:-start}" in
     start)
-        if ! podman image exists "$IMAGE"; then
-            podman build -t "$IMAGE" "$SCRIPT_DIR"
-        fi
+        podman build -q -t "$IMAGE" "$SCRIPT_DIR" >/dev/null
         mkdir -p "$PROFILE"
         if podman container exists "$NAME"; then
             if [ "$(podman inspect -f '{{.State.Running}}' "$NAME")" = "true" ]; then
@@ -50,11 +52,14 @@ case "${1:-start}" in
             --network=host \
             --userns=keep-id \
             -e KODI_PORT="$PORT" \
+            -e VNC_PORT="$VNC_PORT" \
+            -e NOVNC_PORT="$NOVNC_PORT" \
             -v "$PROFILE:/config:Z" \
             "$IMAGE" >/dev/null
         for _ in $(seq 1 120); do
             if ping_kodi >/dev/null 2>&1; then
                 echo "Kodi bench is ready: http://127.0.0.1:${PORT}/jsonrpc"
+                echo "Kodi GUI: http://127.0.0.1:${NOVNC_PORT}/vnc.html?autoconnect=1&resize=scale"
                 exit 0
             fi
             if [ "$(podman inspect -f '{{.State.Running}}' "$NAME")" != "true" ]; then

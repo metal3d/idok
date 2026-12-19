@@ -15,6 +15,14 @@ By default JSON-RPC listens on `127.0.0.1:18080`; override it with
 `--userns=keep-id`, with the Kodi profile bind-mounted under
 `~/.cache/idok-kodi-bench` (override with `KODI_BENCH_PROFILE`).
 
+The Kodi GUI is available in a browser through noVNC:
+
+    http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale
+
+It can also be reached with any VNC client on `127.0.0.1:5900`
+(override with `VNC_PORT` / `NOVNC_PORT`). Software rendering uses quite a
+bit of CPU, so stop the bench when you are done.
+
 Example:
 
     ./hack/kodi-bench/bench.sh start

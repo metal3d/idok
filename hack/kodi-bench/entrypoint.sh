@@ -3,6 +3,8 @@ set -euo pipefail
 
 export HOME="${HOME:-/config}"
 KODI_PORT="${KODI_PORT:-18080}"
+VNC_PORT="${VNC_PORT:-5900}"
+NOVNC_PORT="${NOVNC_PORT:-6080}"
 KODI_BIN=/usr/lib/x86_64-linux-gnu/kodi/kodi.bin
 KODI_OPTS=(--windowing=x11 --audio-backend=alsa)
 export KODI_DATA="$HOME/.kodi"
@@ -13,12 +15,17 @@ Xvfb :99 -screen 0 1280x720x24 +extension GLX +render -noreset >/tmp/xvfb.log 2>
 XVFB_PID=$!
 export DISPLAY=:99
 
+x11vnc -display :99 -rfbport "$VNC_PORT" -localhost -forever -shared -nopw -noxdamage -quiet >/tmp/x11vnc.log 2>&1 &
+VNC_PID=$!
+websockify --web=/usr/share/novnc "127.0.0.1:${NOVNC_PORT}" "127.0.0.1:${VNC_PORT}" >/tmp/websockify.log 2>&1 &
+WEBSOCKIFY_PID=$!
+
 KODI_PID=""
 cleanup() {
     if [ -n "$KODI_PID" ]; then
         kill "$KODI_PID" 2>/dev/null || true
     fi
-    kill "$XVFB_PID" 2>/dev/null || true
+    kill "$WEBSOCKIFY_PID" "$VNC_PID" "$XVFB_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -86,6 +93,7 @@ for _ in $(seq 1 120); do
         echo "Kodi JSON-RPC is ready on port ${KODI_PORT}."
         cat /tmp/ping.json
         echo
+        echo "Kodi GUI: http://127.0.0.1:${NOVNC_PORT}/vnc.html?autoconnect=1&resize=scale"
         break
     fi
     if ! kill -0 "$KODI_PID" 2>/dev/null; then

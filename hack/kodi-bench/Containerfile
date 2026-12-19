@@ -8,7 +8,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jq \
     kodi \
     libgl1-mesa-dri \
+    novnc \
     python3 \
+    websockify \
+    x11vnc \
     xvfb \
     && rm -rf /var/lib/apt/lists/*
 
