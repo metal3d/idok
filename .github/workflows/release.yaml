@@ -55,8 +55,14 @@ jobs:
             local goos="$1"
             local goarch="$2"
             local output="$3"
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-              go build -trimpath -ldflags "-s -w -X main.VERSION=${VERSION}" -o "$output" .
+            local goarm="${4:-}"
+            if [ -n "$goarm" ]; then
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
+                go build -trimpath -ldflags "-s -w -X main.VERSION=${VERSION}" -o "$output" .
+            else
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+                go build -trimpath -ldflags "-s -w -X main.VERSION=${VERSION}" -o "$output" .
+            fi
           }
 
           gzip_asset() {
@@ -71,8 +77,17 @@ jobs:
           build linux amd64 tmp-build/idok-x86_64
           gzip_asset tmp-build/idok-x86_64 idok-x86_64.gz
 
+          build linux arm64 tmp-build/idok-aarch64
+          gzip_asset tmp-build/idok-aarch64 idok-aarch64.gz
+
+          build linux arm tmp-build/idok-armv7 7
+          gzip_asset tmp-build/idok-armv7 idok-armv7.gz
+
           build darwin amd64 tmp-build/idok-darwin
           gzip_asset tmp-build/idok-darwin idok-darwin.gz
+
+          build darwin arm64 tmp-build/idok-darwin-arm64
+          gzip_asset tmp-build/idok-darwin-arm64 idok-darwin-arm64.gz
 
           build freebsd 386 tmp-build/idok-freebsd32
           gzip_asset tmp-build/idok-freebsd32 idok-freebsd32.gz
@@ -87,7 +102,10 @@ jobs:
           (cd dist && sha256sum \
             idok-i686.gz \
             idok-x86_64.gz \
+            idok-aarch64.gz \
+            idok-armv7.gz \
             idok-darwin.gz \
+            idok-darwin-arm64.gz \
             idok-freebsd32.gz \
             idok-freebsd64.gz \
             idok.zip > SHA256SUMS)

@@ -29,13 +29,9 @@ If you've got a Go installation (Go 1.26 or newer), you can install idok with "g
 
 ### Easy install
 
-Linux, FreeBSD and OSX users can use the auto-install in a terminal:
+Linux, FreeBSD and macOS users can use the auto-install script:
 
-	bash <(wget https://goo.gl/imm9jP -qO -)
-
-Or with curl:
-
-	bash <(curl -L https://goo.gl/imm9jP)
+	bash <(curl -fsSL https://raw.githubusercontent.com/metal3d/idok/master/install-idok.sh)
 
 Check that ~/.local/bin is in your PATH. Then try to call:
 
@@ -50,6 +46,26 @@ Visit the release page: https://github.com/metal3d/idok/releases and pick the ve
 Windows users may know that there is no graphical interface for the idok tool. Maybe one day...
 
 If you have troubles, please fill an issue. But keep in mind that I don't have any Windows or Mac OSX installation. 
+
+### Build from source
+
+You need Go 1.26 or newer. Clone the repository and build it with:
+
+	git clone https://github.com/metal3d/idok.git
+	cd idok
+	go build -o idok .
+	./idok -version
+
+You can also install it directly with:
+
+	go install github.com/metal3d/idok@latest
+
+To run the tests:
+
+	go test ./...
+
+The `Makefile` also has cross-compilation targets (`make all`), and fresh
+binaries are built automatically for each release tag.
 
 Stream medias
 =============
