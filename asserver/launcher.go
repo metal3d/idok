@@ -25,8 +25,18 @@ func HttpServe(file, dir string, port int) {
 
 	// handle file http response
 	fullpath := filepath.Join(dir, file)
+	subtitlePath, hasSubtitle := utils.FindSubtitle(fullpath)
+	subtitleName := ""
+	if hasSubtitle {
+		subtitleName = filepath.Base(subtitlePath)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if hasSubtitle && r.URL.Path == "/"+subtitleName {
+			w.Header().Set("Content-Type", "text/vtt")
+			http.ServeFile(w, r, subtitlePath)
+			return
+		}
 		http.ServeFile(w, r, fullpath)
 	})
 
@@ -38,7 +48,7 @@ func HttpServe(file, dir string, port int) {
 	defer ln.Close()
 
 	// send xbmc the file query
-	go utils.Send("http", localip, file, port)
+	go utils.SendWithSubtitle("http", localip, file, port, subtitleName)
 
 	log.Fatal(http.Serve(ln, mux))
 }
