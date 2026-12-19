@@ -244,6 +244,10 @@ func TestIntegrationSSHTunnel(t *testing.T) {
 	if err := os.WriteFile(mediaPath, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	subtitleContent := []byte("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nSSH subtitle\n")
+	if err := os.WriteFile(filepath.Join(workdir, "ssh-sample.vtt"), subtitleContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	p := startIDOK(t, home, workdir, nil, f.args(t,
 		"-ssh",
@@ -263,6 +267,17 @@ func TestIntegrationSSHTunnel(t *testing.T) {
 	}
 	if got := getWithRetry(t, mediaURL, 5*time.Second); !bytes.Equal(got, content) {
 		t.Fatalf("served content = %q, want %q", got, content)
+	}
+	sub := f.waitSubtitle(t)
+	subtitleURL, err := url.Parse(sub.Subtitle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subtitleURL.Host != u.Host || subtitleURL.Path != "/ssh-sample.vtt" {
+		t.Fatalf("unexpected SSH subtitle URL: %s", sub.Subtitle)
+	}
+	if got := getWithRetry(t, sub.Subtitle, 5*time.Second); !bytes.Equal(got, subtitleContent) {
+		t.Fatalf("served subtitle = %q, want %q", got, subtitleContent)
 	}
 	p.wait(t)
 }

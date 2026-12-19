@@ -30,12 +30,23 @@ func SshHTTPForward(config *ssh.ClientConfig, file, dir string) {
 	}
 	log.Println("Listening port on raspberry: ", dport)
 
-	// send xbmc the file query
-	go utils.Send("http", "localhost", file, dport)
-
-	// now serve file
+	// now serve file and optional sidecar subtitle
 	fullpath := filepath.Join(dir, file)
+	subtitlePath, hasSubtitle := utils.FindSubtitle(fullpath)
+	subtitleName := ""
+	if hasSubtitle {
+		subtitleName = filepath.Base(subtitlePath)
+	}
+
+	// send xbmc the file query
+	go utils.SendWithSubtitle("http", "localhost", file, dport, subtitleName)
+
 	if err := http.Serve(sshConn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasSubtitle && r.URL.Path == "/"+subtitleName {
+			w.Header().Set("Content-Type", "text/vtt")
+			http.ServeFile(w, r, subtitlePath)
+			return
+		}
 		http.ServeFile(w, r, fullpath)
 	})); err != nil {
 		log.Fatal(err)
