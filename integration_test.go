@@ -59,12 +59,18 @@ type playlistOpenRequest struct {
 	Position   int
 }
 
+type subtitleRequest struct {
+	PlayerID int
+	Subtitle string
+}
+
 // fakeKodi implements just enough of Kodi's JSON-RPC API for integration
 // tests. It reports a player as active for stopAfter after Player.Open, then
 // returns no active player so idok can exit on its own.
 type fakeKodi struct {
 	server        *httptest.Server
 	opened        chan string
+	subtitles     chan subtitleRequest
 	checked       chan struct{}
 	stopped       chan struct{}
 	playlistAdds  chan playlistAddRequest
@@ -81,6 +87,7 @@ func newFakeKodi(t *testing.T, stopAfter time.Duration) *fakeKodi {
 
 	f := &fakeKodi{
 		opened:        make(chan string, 4),
+		subtitles:     make(chan subtitleRequest, 4),
 		checked:       make(chan struct{}, 16),
 		stopped:       make(chan struct{}, 4),
 		playlistAdds:  make(chan playlistAddRequest, 4),
@@ -103,6 +110,8 @@ func (f *fakeKodi) handle(w http.ResponseWriter, r *http.Request) {
 				PlaylistID *int   `json:"playlistid"`
 				Position   int    `json:"position"`
 			} `json:"item"`
+			PlayerID int    `json:"playerid"`
+			Subtitle string `json:"subtitle"`
 		} `json:"params"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -132,6 +141,12 @@ func (f *fakeKodi) handle(w http.ResponseWriter, r *http.Request) {
 			time.AfterFunc(f.stopAfter, func() {
 				f.playing.Store(false)
 			})
+		}
+		fmt.Fprint(w, `{"id":1,"jsonrpc":"2.0","result":"OK"}`)
+	case "Player.AddSubtitle":
+		select {
+		case f.subtitles <- subtitleRequest{PlayerID: req.Params.PlayerID, Subtitle: req.Params.Subtitle}:
+		default:
 		}
 		fmt.Fprint(w, `{"id":1,"jsonrpc":"2.0","result":"OK"}`)
 	case "Player.GetActivePlayers":
@@ -218,6 +233,17 @@ func (f *fakeKodi) waitPlaylistOpen(t *testing.T) playlistOpenRequest {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Kodi did not receive Player.Open for playlist")
 		return playlistOpenRequest{}
+	}
+}
+
+func (f *fakeKodi) waitSubtitle(t *testing.T) subtitleRequest {
+	t.Helper()
+	select {
+	case sub := <-f.subtitles:
+		return sub
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kodi did not receive Player.AddSubtitle")
+		return subtitleRequest{}
 	}
 }
 
@@ -361,6 +387,11 @@ func TestIntegrationLocalHTTPFile(t *testing.T) {
 	if err := os.WriteFile(mediaPath, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	subtitleContent := []byte("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n")
+	subtitlePath := filepath.Join(workdir, "sample.vtt")
+	if err := os.WriteFile(subtitlePath, subtitleContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	p := startIDOK(t, home, workdir, nil, f.args(t, "-port", strconv.Itoa(freePort(t)), mediaPath)...)
 	mediaURL := f.waitOpened(t)
@@ -374,6 +405,18 @@ func TestIntegrationLocalHTTPFile(t *testing.T) {
 	}
 	if got := getWithRetry(t, mediaURL, 5*time.Second); !bytes.Equal(got, content) {
 		t.Fatalf("served content = %q, want %q", got, content)
+	}
+
+	sub := f.waitSubtitle(t)
+	subtitleURL, err := url.Parse(sub.Subtitle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.PlayerID != 1 || subtitleURL.Host != u.Host || subtitleURL.Path != "/sample.vtt" {
+		t.Fatalf("unexpected subtitle request: %+v", sub)
+	}
+	if got := getWithRetry(t, sub.Subtitle, 5*time.Second); !bytes.Equal(got, subtitleContent) {
+		t.Fatalf("served subtitle = %q, want %q", got, subtitleContent)
 	}
 	p.wait(t)
 }

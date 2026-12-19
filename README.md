@@ -144,6 +144,13 @@ When you will reload firewall, or restart computer, the port will be closed. If 
 
 	firewall-cmd --add-port=8080/tcp --permanent
 
+## Subtitles
+
+When serving a local video, idok also looks for a `.vtt` subtitle file with
+the same basename (for example `movie.mp4` and `movie.vtt`). If found, it is
+served alongside the media and added to the playback in Kodi automatically.
+This works in HTTP mode as well as through the SSH tunnel.
+
 ## Stream your local media throught SSH Tunnel
 
 Idok can stream media through ssh tunnel. That way, you don't need to configure firewall.
