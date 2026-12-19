@@ -1,0 +1,23 @@
+FROM docker.io/library/debian:trixie
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    jq \
+    kodi \
+    libgl1-mesa-dri \
+    python3 \
+    xvfb \
+    && rm -rf /var/lib/apt/lists/*
+
+# Kodi expects an audio device even when we only use the JSON-RPC API.
+RUN printf 'pcm.!default { type null }\nctl.!default { type null }\n' > /etc/asound.conf
+
+ENV HOME=/config
+
+COPY entrypoint.sh /usr/local/bin/kodi-entrypoint
+RUN chmod +x /usr/local/bin/kodi-entrypoint
+
+ENTRYPOINT ["/usr/local/bin/kodi-entrypoint"]
