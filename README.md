@@ -344,11 +344,24 @@ TODO
 ChangeLog
 =========
 
-* Unreleased
+* v0.4.0
+  - Add .vtt sidecar subtitle support for local files (HTTP and SSH tunnel)
+  - Add -queue and -playlist options to queue remote URLs and YouTube links
+  - Add headless Kodi test bench with VNC/noVNC access
+  - Add CI workflow running vet and tests on pull requests
+
+* v0.3.1
+  - Fix install script: use uname -m, download directly from the latest release, create the install directory
+  - Add Linux arm64, Linux armv7 and macOS arm64 release builds
+
+* v0.3.0
   - Add Go module support (go.mod / go.sum)
   - Replace vendored go.crypto/ssh with golang.org/x/crypto/ssh
   - Drop the obsolete Dropbear 2012.55 (Raspbmc) hostname workaround
   - Modernize code for current Go versions
+  - Add unit and integration tests
+  - Update YouTube plugin URL and default Kodi JSON-RPC port to 8080
+  - Add tag-triggered release workflow with git-cliff release notes
 
 * v1-alpha2
   - Fix some function names
